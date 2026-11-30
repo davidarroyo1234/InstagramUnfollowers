@@ -530,7 +530,7 @@ export function monthYearLabel(timestampSeconds: number, lang: Language): string
     return t(lang, "crUnknownDate");
   }
   try {
-    const label = new Date(timestampSeconds * 1000).toLocaleDateString(lang === "es" ? "es-ES" : "en-US", { month: "long", year: "numeric" });
+    const label = new Date(timestampSeconds * 1000).toLocaleDateString(lang === "es" ? "es-ES" : lang === "tr" ? "tr-TR" : "en-US", { month: "long", year: "numeric" });
     return label.charAt(0).toUpperCase() + label.slice(1);
   } catch {
     return t(lang, "crUnknownDate");
