@@ -3,19 +3,12 @@
 [![Maintenance](https://img.shields.io/maintenance/yes/2026)](https://github.com/davidarroyo1234/InstagramUnfollowers)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[🇬🇧 English](#-english) | [🇪🇸 Español](#-español)
-
----
-
-<a name="-english"></a>
-## 🇬🇧 English
-
 A nifty tool that lets you see who doesn't follow you back on Instagram.  
 <u>Browser-based and requires no downloads or installations!</u>
 
 > ⚡ **Live Streaming & Fast Cache:** Accounts now appear dynamically on screen in real time as batches are fetched from Instagram. In addition, completed scans are cached locally so you can reload your audit instantly (0ms) without making unnecessary API calls!
 
-### 🖥️ Desktop Usage
+## 🖥️ Desktop Usage
 
 1. Copy the code from: [InstagramUnfollowers Tool](https://davidarroyo1234.github.io/InstagramUnfollowers/)
 2. Press the COPY button to copy the code:
@@ -41,7 +34,7 @@ A nifty tool that lets you see who doesn't follow you back on Instagram.
 12. ⚙️ **Customize script timings and language** via the "Settings" button:
     <br/><img src="./assets/settings.png" alt="Settings screen" />
 
-### 📭 Manage Pending Follow Requests
+## 📭 Manage Pending Follow Requests
 
 1. Export `pending_follow_requests.json` from your Instagram data export (`connections/followers_and_following`)
 2. Drop it on the "Manage pending requests" area next to RUN
@@ -50,14 +43,14 @@ A nifty tool that lets you see who doesn't follow you back on Instagram.
 
    <br/><img src="./assets/pending_requests.png" alt="Pending requests screen" />
 
-### 📱 Mobile Usage
+## 📱 Mobile Usage
 
 For Android users who want to use it on mobile:
 1. Download the latest version of [Eruda Android Browser](https://github.com/liriliri/eruda-android/releases/)
 2. Open Instagram web through the Eruda browser
 3. Follow the same steps as desktop (the console will be automatically available when clicking the Eruda icon)
 
-### ✨ Features
+## ✨ Features
 
 - 🔍 **Scan & Detect**: Accurately identifies users who don't follow you back.
 - ⚡ **Live Progressive Streaming**: Accounts stream dynamically onto your screen as each batch arrives, eliminating blank waiting screens on large accounts.
@@ -73,7 +66,7 @@ For Android users who want to use it on mobile:
 - 🎨 **Apple-inspired UI**: Clean, responsive, and minimalist interface.
 - 🔒 **100% Client-Side Privacy**: All data is processed locally in your browser. No credentials or data are sent to external servers.
 
-### 🛠️ Development
+## 🛠️ Development
 
 - Node version: Node 16+ / Node 18+ / Node 20+
 - Install dependencies: `npm install`
@@ -83,87 +76,10 @@ For Android users who want to use it on mobile:
 
 ---
 
-<a name="-español"></a>
-## 🇪🇸 Español
-
-Una herramienta práctica y ligera que te permite ver quién no te sigue de vuelta en Instagram.  
-<u>¡Funciona directamente en tu navegador y no requiere descargas ni instalaciones externas!</u>
-
-> ⚡ **Transmisión en vivo y caché rápido:** Ahora las cuentas aparecen dinámicamente en pantalla en tiempo real a medida que se descargan los lotes de Instagram. Además, los escaneos completados se guardan localmente para recargar tu lista al instante (0ms) sin hacer peticiones innecesarias.
-
-### 🖥️ Uso en Computadora (Escritorio)
-
-1. Copia el código desde la página oficial: [Herramienta InstagramUnfollowers](https://davidarroyo1234.github.io/InstagramUnfollowers/)
-2. Presiona el botón **COPY** para copiar el script.
-   <br/><img src="./assets/copy_code.png" alt="Botón copiar código" />
-3. Entra a Instagram en tu navegador e inicia sesión en tu cuenta.
-4. Abre la consola de desarrollador:
-   - Windows / Linux: `Ctrl + Shift + J`
-   - Mac OS: `⌘ + ⌥ + I`
-5. Pega el código en la consola y presiona `Enter`. Verás la interfaz:
-   <br/><img src="./assets/initial.png" alt="Pantalla inicial" />
-6. Haz clic en **"Iniciar Escaneo"** para comenzar (o **"⚡ Cargar escaneo anterior"** para ver tus resultados guardados al instante).
-7. Durante el escaneo, las cuentas se muestran en vivo y el estado de seguimiento se actualiza en tiempo real:
-   <br/><img src="./assets/results.png" alt="Pantalla de resultados" />
-8. 🤍 **Agrega cuentas a la lista blanca** haciendo clic sobre su foto de perfil para protegerlas.
-9. 🌐 **Cambia el idioma** entre Inglés, Español y Turco en cualquier momento con el botón `🌐 EN / ES / TR` en la barra superior.
-10. 💾 **Administra tu lista blanca** desde Ajustes:
-    - Exportar: Guarda tu lista blanca como respaldo en un archivo JSON.
-    - Importar: Restaura o combina cuentas desde un archivo de respaldo.
-    - Pegar: Pega listas de nombres de usuario para protegerlos directamente.
-    - Borrar: Limpia la lista blanca cuando lo desees.
-    <br/><img src="./assets/settings_whitelist.png" alt="Pantalla de ajustes de lista blanca" />
-11. ✅ **Selecciona los usuarios** que deseas dejar de seguir usando las casillas de verificación.
-12. ⚙️ **Personaliza los tiempos de espera y el idioma** desde el botón de "Ajustes":
-    <br/><img src="./assets/settings.png" alt="Pantalla de configuración" />
-
-### 📭 Gestionar Solicitudes de Seguimiento Pendientes
-
-1. Exporta `pending_follow_requests.json` desde la exportación de datos de Instagram (`connections/followers_and_following`)
-2. Suéltalo en el recuadro "Gestionar solicitudes pendientes" junto a Iniciar Escaneo
-3. Escanea y selecciona qué solicitudes gestionar
-4. Opcional: en la pestaña de lista blanca, selecciona cuentas pendientes y usa ♻️ **Reciclar** para cancelar cada solicitud y volver a enviarla
-
-   <br/><img src="./assets/pending_requests.png" alt="Pantalla de solicitudes pendientes" />
-
-### 📱 Uso en Móvil (Android)
-
-Para usuarios de Android que quieran utilizarlo desde el móvil:
-1. Descarga la última versión de [Eruda Android Browser](https://github.com/liriliri/eruda-android/releases/)
-2. Abre la versión web de Instagram a través del navegador Eruda.
-3. Sigue los mismos pasos que en la computadora (la consola estará disponible al tocar el ícono de Eruda).
-
-### ✨ Características Principales
-
-- 🔍 **Detección precisa**: Encuentra rápidamente a quienes sigues pero no te siguen de vuelta.
-- ⚡ **Carga progresiva en vivo**: Las cuentas aparecen en pantalla en tiempo real mientras se descargan, evitando pantallas en blanco en cuentas con muchos seguidos.
-- ⚡ **Caché local instantáneo (0ms)**: Carga escaneos anteriores con un solo clic desde la pantalla inicial sin hacer peticiones innecesarias.
-- 🌐 **Soporte en tres idiomas (EN / ES / TR)**: Interfaz en inglés, español y turco con cambio instantáneo.
-- 🛡️ **Protección antibloqueo y anti-cierre de sesión**: Envía cabeceras completas de Instagram Web (`X-ASBD-ID`, `X-CSRFToken`, `XMLHttpRequest`) para evitar alertas de actividad sospechosa y cierres de sesión forzados.
-- 🛡️ **Protección contra bloqueos de acción (Action Block)**: Verifica la respuesta real de la API de Instagram al dejar de seguir evitando falsos éxitos ("ghost unfollows"); detiene la cola automáticamente ante `feedback_required` para proteger tu cuenta de suspensiones.
-- ⏳ **Manejo inteligente de Rate Limit y bloqueos suaves**: Pausa y reintenta automáticamente con pausas exponenciales ante respuestas HTTP 429 o HTTP 400 (`feedback_required`) evitando que el escaneo falle.
-- ⚠️ **Protección contra falsos no-seguidores**: Límites de páginas ampliados para cuentas con decenas de miles de seguidores, y bloqueo de seguridad del unfollow si el escaneo se interrumpió.
-- 🤍 **Lista blanca persistente y masiva**: Protege a tus amigos y familiares con guardado local, exportación/importación en JSON y opción de pegar nombres de usuario directamente.
-- 📭 **Gestor de solicitudes pendientes**: Sube `pending_follow_requests.json` desde la exportación de datos de Instagram para revisar las solicitudes que enviaste y cancelar las pendientes.
-- ⚙️ **Tiempos configurables**: Ajusta los intervalos entre peticiones para mayor seguridad.
-- 🎨 **Diseño limpio y moderno**: Interfaz minimalista y responsiva inspirada en el diseño de Apple.
-- 🔒 **Privacidad total**: Todo se ejecuta localmente en tu navegador. Tus datos y contraseñas nunca salen de tu sesión ni van a servidores externos.
-
-### 🛠️ Desarrollo
-
-- Versión de Node: Node 16+ / Node 18+ / Node 20+
-- Instalar dependencias: `npm install`
-- Compilar: `npm run build`
-- Servidor de desarrollo con recarga automática: `npm run build-dev`
-- No edites `public/index.html` a mano: se regenera automáticamente con GitHub Actions, y los PRs que lo modifican son rechazados.
-
----
-
 ## ⚖️ Legal & License
 
-**Disclaimer:** This tool is not affiliated, associated, authorized, endorsed by, or officially connected with Instagram.  
-**Aviso:** Esta herramienta no está afiliada, asociada ni respaldada oficialmente por Instagram.
+**Disclaimer:** This tool is not affiliated, associated, authorized, endorsed by, or officially connected with Instagram.
 
-⚠️ **Use at your own risk! / ¡Úsalo bajo tu propio riesgo!**
+⚠️ **Use at your own risk!**
 
 📜 Licensed under the [MIT License](LICENSE)
