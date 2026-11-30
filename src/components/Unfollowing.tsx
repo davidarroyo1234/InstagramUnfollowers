@@ -52,7 +52,7 @@ export const Unfollowing = (
       <article className="unfollow-log-container">
         {state.aborted && (
           <div className="fs-large p-medium clr-red" role="alert">
-            {t(lang, "actionBlockedWarning")}
+            {t(lang, state.aborted === "sessionMissing" ? "sessionTokenMissing" : "actionBlockedWarning")}
           </div>
         )}
         {state.unfollowLog.length === state.selectedResults.length && (
