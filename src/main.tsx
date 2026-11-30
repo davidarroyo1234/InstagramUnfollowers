@@ -766,7 +766,7 @@ function App() {
           show: true,
           text: t(langRef.current, "rateLimitPause", Math.ceil((blockedUntil - Date.now()) / 1000)),
         });
-        setState(prevState => (prevState.status === "unfollowing" ? { ...prevState, aborted: true } : prevState));
+        setState(prevState => (prevState.status === "unfollowing" ? { ...prevState, aborted: "blocked" } : prevState));
         return;
       }
 
@@ -775,7 +775,7 @@ function App() {
         // Throwing here would be an unhandled rejection and freeze the queue UI.
         console.error("csrftoken cookie is null");
         setToast({ show: true, text: t(langRef.current, "sessionTokenMissing") });
-        setState(prevState => (prevState.status === "unfollowing" ? { ...prevState, aborted: true } : prevState));
+        setState(prevState => (prevState.status === "unfollowing" ? { ...prevState, aborted: "sessionMissing" } : prevState));
         return;
       }
 
@@ -815,7 +815,7 @@ function App() {
               show: true,
               text: t(langRef.current, "actionBlockedWarning"),
             });
-            setState(prevState => (prevState.status === "unfollowing" ? { ...prevState, aborted: true } : prevState));
+            setState(prevState => (prevState.status === "unfollowing" ? { ...prevState, aborted: "blocked" } : prevState));
             break;
           }
         } catch (e) {
