@@ -9,9 +9,9 @@ import {
   exportCancelCSV,
   exportCancelJSON,
   fetchProfile,
-  fetchProfilePage,
   formatDuration,
   formatRequestedAt,
+  isViewer,
   loadCancelWhitelist,
   monthYearLabel,
   Relationship,
@@ -104,6 +104,8 @@ const applyProfile = (r: CancelRequest, p: ResolvedProfile): void => {
 export const CancelRequests = ({ state, setState, lang, onLanguageChange }: CancelRequestsProps) => {
   // The parent only mounts this in the "cancelling" state; the guard return sits after all hooks.
   const requestsRef = useRef<CancelRequest[]>(state.status === "cancelling" ? state.requests.map(r => ({ ...r })) : []);
+  // The account the requests were loaded for: every lookup and action stops if another one logs in.
+  const viewerIdRef = useRef(getCookie("ds_user_id"));
   const [renderTick, setRenderTick] = useState(0);
   const forceRender = () => setRenderTick(v => v + 1);
 
@@ -433,7 +435,10 @@ export const CancelRequests = ({ state, setState, lang, onLanguageChange }: Canc
     notify(reason, "error");
     stop();
   };
-  const authAbort = () => abortWith(t(lang, "crSessionExpired"));
+  const authAbort = () => {
+    const current = getCookie("ds_user_id");
+    abortWith(t(lang, current !== null && current !== viewerIdRef.current ? "crAccountChanged" : "crSessionExpired"));
+  };
   // Same persisted cooldown the unfollow queue uses (iu_blocked_until): a block in either flow pauses both.
   const markBlocked = () => setBlockedUntil(Date.now() + BLOCKED_COOLDOWN_MS);
   const refuseWhileBlocked = (): boolean => {
@@ -462,24 +467,22 @@ export const CancelRequests = ({ state, setState, lang, onLanguageChange }: Canc
   };
 
   // Following-list search, then profile page (id) + friendships/show. null: Instagram didn't confirm.
-  // notFollowed: the scan already found the account missing from your following list, so only its
-  // profile page is read (for the id); a request the page cannot confirm is still worth cancelling.
-  const resolveRelationship = async (r: CancelRequest, notFollowed = false): Promise<Relationship | "RATE_LIMIT" | "AUTH" | "NOT_FOUND"> => {
+  const resolveRelationship = async (r: CancelRequest): Promise<Relationship | "RATE_LIMIT" | "AUTH" | "NOT_FOUND"> => {
+    if (!isViewer(viewerIdRef.current)) { return "AUTH"; }
     let profile;
     try {
-      profile = notFollowed ? await fetchProfilePage(r.username) : await fetchProfile(r.username);
+      profile = await fetchProfile(r.username);
     } catch (e) {
       console.error(e);
       profile = null;
     }
+    // Looked up as another account: the answer says nothing about this one.
+    if (!isViewer(viewerIdRef.current)) { return "AUTH"; }
     if (profile === "RATE_LIMIT" || profile === "AUTH") { return profile; }
     if (profile === "NOT_FOUND") { return "NOT_FOUND"; }
     if (profile === null) { return null; } // transient network/server error — skip without marking
     applyProfile(r, profile);
-    if (profile.relationship !== null) {
-      return profile.relationship;
-    }
-    return notFollowed ? "pending" : null;
+    return profile.relationship;
   };
 
   // Scan the next `scanBatchSize` unverified accounts (read-only; the user picks what to cancel afterwards).
@@ -702,9 +705,8 @@ export const CancelRequests = ({ state, setState, lang, onLanguageChange }: Canc
         await paceAfterLookup();
       };
       if (!r.id || rel === null) {
-        // An id without a confirmed relationship means the scan already ruled out "following" and read the
-        // profile page: the request may still exist, so the cancel is attempted (it changes nothing otherwise).
-        const resolved = await resolveRelationship(r, priorStatus === "unverified" && !!r.id);
+        // Nothing is sent until Instagram confirms the relationship.
+        const resolved = await resolveRelationship(r);
         if (resolved === "AUTH") { r.status = priorStatus; authAbort(); break; }
         if (resolved === "RATE_LIMIT") {
           r.status = priorStatus;
@@ -712,7 +714,7 @@ export const CancelRequests = ({ state, setState, lang, onLanguageChange }: Canc
           continue;
         }
         if (resolved === "NOT_FOUND") { r.status = "ghost"; r.selected = false; advanceProgress(); await paceAfterLookup(); continue; }
-        if (resolved === null) { r.status = priorStatus; networkErrors++; advanceProgress(); await paceAfterLookup(); continue; } // transient network error; skip
+        if (resolved === null) { r.status = priorStatus; networkErrors++; advanceProgress(); await paceAfterLookup(); continue; } // not confirmed; skip
         noteSuccess();
         rel = resolved;
       }
@@ -720,7 +722,7 @@ export const CancelRequests = ({ state, setState, lang, onLanguageChange }: Canc
       if (rel === "resolved") { r.status = "accepted"; r.selected = false; advanceProgress(); await paceAfterLookup(); continue; }
 
       // Cancel pending / unfollow accepted: the same destroy call as the web client's buttons.
-      const result = await cancelFollowRequest(r.id!, r.username, csrftoken);
+      const result = await cancelFollowRequest(r.id!, r.username, csrftoken, viewerIdRef.current, rel);
       if (result === "AUTH") { r.status = priorStatus; authAbort(); break; }
       if (result === "RATE_LIMIT") {
         r.status = priorStatus;
@@ -780,8 +782,11 @@ export const CancelRequests = ({ state, setState, lang, onLanguageChange }: Canc
     }
 
     try {
-      const cancelResult = await cancelFollowRequest(req.id, req.username, csrftoken);
+      const cancelResult = await cancelFollowRequest(req.id, req.username, csrftoken, viewerIdRef.current, "pending");
       if (cancelResult === "AUTH") {
+        req.status = "unverified"; // it may have been cancelled before the session changed
+        req.checked = false;
+        forceRender();
         authAbort();
         return "abort";
       }
@@ -795,14 +800,15 @@ export const CancelRequests = ({ state, setState, lang, onLanguageChange }: Canc
         req.status = "unverified";
         req.checked = false;
         forceRender();
-        notify(t(lang, "crCancelFailed", username), "error");
-        return false;
+        // Stop here: going on could cancel more protected requests without sending them again.
+        abortWith(`${t(lang, "crCancelFailed", username)} · ${t(lang, "crRecycleAborted")}`);
+        return "abort";
       }
 
       // Interruptible gap between cancel and re-follow so the pair looks human.
       await interruptibleSleep(1500);
 
-      const followResult = await requestFollow(req.id, csrftoken);
+      const followResult = await requestFollow(req.id, csrftoken, viewerIdRef.current);
       if (followResult !== true) {
         // Cancel done but re-follow refused/failed: reset to "unverified" so it can be re-scanned,
         // and stop so no more protected requests are cancelled.

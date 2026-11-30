@@ -10,8 +10,15 @@ interface PendingRequestEntry {
   readonly label_values?: ReadonlyArray<{
     readonly label?: string;
     readonly value?: string;
+    readonly href?: string;
   }>;
 }
+
+const USERNAME_PATTERN = /^[a-z0-9._]{1,30}$/i;
+const PROFILE_URL_PATTERN = /^https?:\/\/(?:www\.)?instagram\.com\/(?:_u\/)?([a-z0-9._]{1,30})\/?(?:[?#].*)?$/i;
+// Whole labels only: "ID de usuario" or a display name must not match. The wildcards cover accents and
+// apostrophes, which Instagram exports as mis-decoded UTF-8 (several characters instead of one).
+const USERNAME_LABEL_PATTERN = /^(?:username|(?:nombre de )?usuario|nome de usu.{1,2}rio|benutzername|nom d.{1,3}utilisateur|nome utente|gebruikersnaam)$/i;
 
 /** Parse `pending_follow_requests.json` into a deduplicated list. */
 export function parsePendingRequests(jsonText: string): CancelRequest[] {
@@ -30,28 +37,30 @@ function parseEntries(entries: PendingRequestEntry[]): CancelRequest[] {
     const labelValues = Array.isArray(entry?.label_values) ? entry.label_values : [];
     let username = "";
 
-    // Locate the username field by label name (language-agnostic).
+    // The username field, when its label is a known one.
     for (const lv of labelValues) {
-      const label = (lv.label ?? "").toLowerCase();
-      if (label === "username" || label.includes("usuario") || label.includes("benutzer")) {
-        username = (lv.value ?? "").trim().replace(/^@/, "");
-        if (username) break;
+      const value = (lv.value ?? "").trim().replace(/^@/, "");
+      if (USERNAME_LABEL_PATTERN.test((lv.label ?? "").trim()) && USERNAME_PATTERN.test(value)) {
+        username = value;
+        break;
       }
     }
-
-    // Positional fallback: if IG adds a text field after username this silently picks the wrong value, so log it.
+    // Otherwise the profile URL, which does not depend on the export language.
     if (!username) {
-      for (let i = labelValues.length - 1; i >= 0; i--) {
-        const val = (labelValues[i].value ?? "").trim().replace(/^@/, "");
-        if (val && !val.startsWith("http")) {
-          console.warn("Pending requests: username label not found; using positional fallback:", val, entry);
-          username = val;
+      for (const lv of labelValues) {
+        const match = PROFILE_URL_PATTERN.exec((lv.href ?? "").trim()) ?? PROFILE_URL_PATTERN.exec((lv.value ?? "").trim());
+        if (match) {
+          username = match[1];
           break;
         }
       }
     }
 
-    if (!username) continue;
+    // Never guess: any other field (a display name) could be the username of a different account.
+    if (!username) {
+      console.warn("Pending requests: entry skipped, no username found:", entry);
+      continue;
+    }
     const key = username.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -202,8 +211,22 @@ const unescapeJson = (s: string) => {
 };
 let profilePageWarned = false;
 
+/** Whether this id belongs to this username, according to Instagram. null: it did not answer. */
+async function idBelongsTo(id: string, username: string): Promise<boolean | "RATE_LIMIT" | "AUTH" | null> {
+  const res = await igGet(`https://www.instagram.com/api/v1/users/${encodeURIComponent(id)}/info/`);
+  const data = await readJson(res);
+  const problem = apiProblem(res, data);
+  if (problem) {
+    return problem;
+  }
+  if (!res.ok || typeof data?.user?.username !== "string") {
+    return null;
+  }
+  return data.user.username.toLowerCase() === username.toLowerCase();
+}
+
 /** Reads the account id (and, when present, picture, name and badges) from its profile page. */
-export async function fetchProfilePage(username: string): Promise<ProfileResult> {
+async function fetchProfilePage(username: string): Promise<ProfileResult> {
   const res = await fetch(`https://www.instagram.com/${encodeURIComponent(username)}/`, {
     credentials: "same-origin",
     headers: { Accept: "text/html" },
@@ -232,8 +255,6 @@ export async function fetchProfilePage(username: string): Promise<ProfileResult>
   const candidates = [
     new RegExp(`"(?:pk|pk_id|id)":"(\\d+)","username":"${u}"`, "i"),
     new RegExp(`"username":"${u}"[^{}]{0,600}?"(?:pk|pk_id|id)":"(\\d+)"`, "i"),
-    /"profilePage_(\d+)"/,
-    /"target_id":"(\d+)"/,
   ];
   let id = "";
   for (const re of candidates) {
@@ -241,6 +262,24 @@ export async function fetchProfilePage(username: string): Promise<ProfileResult>
     if (m && m[1] !== viewerId) {
       id = m[1];
       break;
+    }
+  }
+  if (!id) {
+    // These ids are not tied to the username in the page, and the id decides which account gets
+    // cancelled or unfollowed: they only count once Instagram confirms whose they are.
+    for (const re of [/"profilePage_(\d+)"/, /"target_id":"(\d+)"/]) {
+      const m = re.exec(html);
+      if (!m || m[1] === viewerId) {
+        continue;
+      }
+      const belongs = await idBelongsTo(m[1], username);
+      if (belongs === "RATE_LIMIT" || belongs === "AUTH") {
+        return belongs;
+      }
+      if (belongs === true) {
+        id = m[1];
+        break;
+      }
     }
   }
   if (!id) {
@@ -328,6 +367,9 @@ async function checkFriendship(userId: string): Promise<ShownFriendship> {
   }
 }
 
+/** Whether `viewerId` is still the logged-in account. */
+export const isViewer = (viewerId: string | null): boolean => viewerId !== null && getCookie("ds_user_id") === viewerId;
+
 export type CancelResult = true | false | "RATE_LIMIT" | "AUTH";
 
 type WriteResult = { readonly data: any } | "RATE_LIMIT" | "AUTH" | null;
@@ -335,13 +377,17 @@ type WriteResult = { readonly data: any } | "RATE_LIMIT" | "AUTH" | null;
 /**
  * POST /api/v1/friendships/{destroy|create}/{id}/ the way instagram.com's own buttons send it
  * (Oct 2026): fb_dtsg/jazoest in the body and X-Instagram-AJAX, same as the unfollow in utils.ts.
- * null means Instagram answered but not with a usable {"status":"ok"} body.
+ * null means Instagram answered but not with a usable {"status":"ok"} body. Nothing is sent ("AUTH")
+ * when `viewerId`, the account the requests were loaded for, is no longer the logged-in one.
  */
-async function friendshipWrite(action: "destroy" | "create", userId: string, csrftoken: string): Promise<WriteResult> {
+async function friendshipWrite(action: "destroy" | "create", userId: string, csrftoken: string, viewerId: string | null): Promise<WriteResult> {
   const tokens = await getWebSessionTokens();
   if (tokens === null) {
     console.warn("Could not find the fb_dtsg/lsd session tokens on the page");
     return null;
+  }
+  if (!isViewer(viewerId)) {
+    return "AUTH";
   }
   const body = new URLSearchParams({
     container_module: "profile",
@@ -386,11 +432,18 @@ async function friendshipWrite(action: "destroy" | "create", userId: string, csr
 /**
  * Cancel a pending follow request, or unfollow an accepted one: both are the same destroy call the
  * web client's "Requested" / "Following" buttons send. It only counts once Instagram confirms that
- * neither a follow nor an outgoing request is left, from the response or the following-list search.
+ * neither a follow nor an outgoing request is left, from the response or from friendships/show.
+ * `relationship` is what the account was before the call.
  */
-export async function cancelFollowRequest(userId: string, username: string, csrftoken: string): Promise<CancelResult> {
+export async function cancelFollowRequest(
+  userId: string,
+  username: string,
+  csrftoken: string,
+  viewerId: string | null,
+  relationship: Relationship,
+): Promise<CancelResult> {
   try {
-    const result = await friendshipWrite("destroy", userId, csrftoken);
+    const result = await friendshipWrite("destroy", userId, csrftoken, viewerId);
     if (result === null) {
       return false;
     }
@@ -398,12 +451,22 @@ export async function cancelFollowRequest(userId: string, username: string, csrf
       return result;
     }
     const fs = findFriendshipStatus(result.data);
-    if (fs && typeof fs.following === "boolean") {
-      return fs.following === false && fs.outgoing_request !== true;
+    if (fs?.following === true || fs?.outgoing_request === true) {
+      return false;
     }
-    // No friendship_status in the answer: same check as the unfollow queue, the following-list search.
-    const stillFollowing = await isStillFollowing({ id: userId, username });
-    return stillFollowing === false;
+    if (fs?.following === false && fs?.outgoing_request === false) {
+      return true;
+    }
+    // The answer does not cover both. The following list alone cannot confirm a cancel, because a
+    // pending request is never in it.
+    const shown = await checkFriendship(userId);
+    let confirmed = shown !== null && typeof shown === "object" && shown.relationship === "resolved";
+    if (shown === null && relationship === "following") {
+      // An accepted follow was in the following list, so its absence does confirm the unfollow.
+      confirmed = (await isStillFollowing({ id: userId, username })) === false;
+    }
+    // Those answers describe the logged-in account: useless if it changed meanwhile.
+    return isViewer(viewerId) ? confirmed : "AUTH";
   } catch (e) {
     console.error(e);
     return false;
@@ -411,9 +474,9 @@ export async function cancelFollowRequest(userId: string, username: string, csrf
 }
 
 /** Recycle: re-send a follow request. Counts once Instagram reports it as requested (or followed). */
-export async function requestFollow(userId: string, csrftoken: string): Promise<CancelResult> {
+export async function requestFollow(userId: string, csrftoken: string, viewerId: string | null): Promise<CancelResult> {
   try {
-    const result = await friendshipWrite("create", userId, csrftoken);
+    const result = await friendshipWrite("create", userId, csrftoken, viewerId);
     if (result === null) {
       return false;
     }
