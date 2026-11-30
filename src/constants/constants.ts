@@ -71,5 +71,5 @@ export const EST_SCAN_REQUEST_MS = 800;
 export const EST_CANCEL_REQUEST_MS = 800;
 export const MIN_SCAN_DELAY = 3000;
 export const MIN_SCAN_LONG_PAUSE = 15000;
-export const MIN_TIME_BETWEEN_CANCELS = 1000;
+export const MIN_TIME_BETWEEN_CANCELS = 3000;
 export const MIN_BURST_PAUSE = 30000;

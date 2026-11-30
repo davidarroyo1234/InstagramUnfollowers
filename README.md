@@ -46,6 +46,7 @@ A nifty tool that lets you see who doesn't follow you back on Instagram.
 1. Export `pending_follow_requests.json` from your Instagram data export (`connections/followers_and_following`)
 2. Drop it on the "Manage pending requests" area next to RUN
 3. Scan and select which requests to manage
+4. Optional: in the "Whitelisted" tab, select pending accounts and use ♻️ **Recycle** to cancel each request and send it again
 
    <br/><img src="./assets/pending_requests.png" alt="Pending requests screen" />
 
@@ -121,6 +122,7 @@ Una herramienta práctica y ligera que te permite ver quién no te sigue de vuel
 1. Exporta `pending_follow_requests.json` desde la exportación de datos de Instagram (`connections/followers_and_following`)
 2. Suéltalo en el recuadro "Gestionar solicitudes pendientes" junto a Iniciar Escaneo
 3. Escanea y selecciona qué solicitudes gestionar
+4. Opcional: en la pestaña de lista blanca, selecciona cuentas pendientes y usa ♻️ **Reciclar** para cancelar cada solicitud y volver a enviarla
 
    <br/><img src="./assets/pending_requests.png" alt="Pantalla de solicitudes pendientes" />
 
