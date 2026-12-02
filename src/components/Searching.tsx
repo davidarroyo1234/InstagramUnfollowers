@@ -1,8 +1,10 @@
 import React from "react";
-import { assertUnreachable, getCurrentPageUnfollowers, getMaxPage, getUsersForDisplay, isWithoutProfilePicture } from "../utils/utils";
+import { getCurrentPageUnfollowers, getMaxPage, getDisplayedUsers, isWithoutProfilePicture } from "../utils/utils";
 import { State } from "../model/state";
 import { UserNode } from "../model/user";
 import { WHITELISTED_RESULTS_STORAGE_KEY } from "../constants/constants";
+import { exportHistoryToCSV } from "../utils/utils";
+import { isAudienceTab, ScanningTab } from "../model/scanning-tab";
 
 
 export interface SearchingProps {
@@ -30,14 +32,46 @@ export const Searching = ({
     return null;
   }
 
-  const usersForDisplay = getUsersForDisplay(
-    state.results,
-    state.whitelistedResults,
-    state.currentTab,
-    state.searchTerm,
-    state.filter,
-  );
+  const usersForDisplay = getDisplayedUsers(state);
   let currentLetter = "";
+  const audienceTab = isAudienceTab(state.currentTab);
+  const { audience } = state;
+
+  const switchTab = (tab: ScanningTab) => {
+    if (state.currentTab === tab) {
+      return;
+    }
+    setState({ ...state, currentTab: tab, page: 1, selectedResults: [] });
+  };
+
+  const onKeywordsChange = (keywords: string, keywordMode = state.filter.keywordMode) => {
+    setState({
+      ...state,
+      page: 1,
+      // Avoid keeping selected users that are no longer visible.
+      selectedResults: [],
+      filter: { ...state.filter, keywords, keywordMode },
+    });
+  };
+
+  const followersStatusText = (() => {
+    switch (audience.followersScanStatus) {
+      case "disabled":
+        return "Followers scan is off (enable it in Settings).";
+      case "pending":
+        return "Followers scan starts after the following scan.";
+      case "scanning":
+        return `Scanning followers... ${audience.followersPercentage}%`;
+      case "error":
+        return "Followers scan failed. Try again later.";
+      case "done":
+        return audience.previousSnapshotAt === null
+          ? "First snapshot saved. Next scan will show who unfollowed you."
+          : `Compared with scan of ${new Date(audience.previousSnapshotAt).toLocaleString()}.`;
+      default:
+        return "";
+    }
+  })();
 
   const onNewLetter = (firstLetter: string) => {
     currentLetter = firstLetter;
@@ -49,6 +83,7 @@ export const Searching = ({
       <aside className="app-sidebar">
         <menu className="flex column m-clear p-clear">
           <p>Filter</p>
+          {!audienceTab && (<>
           <label className="badge m-small">
             <input
               type="checkbox"
@@ -67,6 +102,7 @@ export const Searching = ({
             />
             &nbsp;Followers
           </label>
+          </>)}
           <label className="badge m-small">
             <input
               type="checkbox"
@@ -95,6 +131,49 @@ export const Searching = ({
             &nbsp;Without Profile Picture
           </label>
           <hr className="sidebar-divider" />
+          <p>Keywords</p>
+          <input
+            type="text"
+            className="keyword-input"
+            placeholder="dj, records, techno"
+            value={state.filter.keywords}
+            onChange={e => onKeywordsChange(e.currentTarget.value)}
+          />
+          <div className="flex gap-small">
+            <label className="badge m-small">
+              <input
+                type="radio"
+                name="keywordMode"
+                checked={state.filter.keywordMode === 'include'}
+                onChange={() => onKeywordsChange(state.filter.keywords, 'include')}
+              />
+              &nbsp;Show
+            </label>
+            <label className="badge m-small">
+              <input
+                type="radio"
+                name="keywordMode"
+                checked={state.filter.keywordMode === 'exclude'}
+                onChange={() => onKeywordsChange(state.filter.keywords, 'exclude')}
+              />
+              &nbsp;Hide
+            </label>
+          </div>
+          <hr className="sidebar-divider" />
+          {audienceTab ? (
+            <div className="audience-panel">
+              <p>Audience</p>
+              <p className="fs-small">{followersStatusText}</p>
+              {audience.followers !== null && <p>Followers: {audience.followers.length}</p>}
+              <button
+                className="button-secondary"
+                disabled={audience.history.length === 0}
+                onClick={() => exportHistoryToCSV(audience.history)}
+              >
+                Export history CSV ({audience.history.length})
+              </button>
+            </div>
+          ) : (<>
           <p>Smart Select</p>
           <div className="flex column gap-small">
             <button
@@ -137,6 +216,7 @@ export const Searching = ({
               Clear Selection
             </button>
           </div>
+          </>)}
         </menu>
         <div className="sidebar-stats">
           <p>Displayed: {usersForDisplay.length}</p>
@@ -205,7 +285,7 @@ export const Searching = ({
             </a>
           </div>
         </div>
-        <button
+        {!audienceTab && <button
           className="unfollow"
           onClick={() => {
             if (!confirm("Are you sure?")) {
@@ -238,39 +318,42 @@ export const Searching = ({
           }}
         >
           UNFOLLOW ({state.selectedResults.length})
-        </button>
+        </button>}
       </aside>
       <article className="results-container">
         <nav className="tabs-container">
           <div
             className={`tab ${state.currentTab === "non_whitelisted" ? "tab-active" : ""}`}
-            onClick={() => {
-              if (state.currentTab === "non_whitelisted") {
-                return;
-              }
-              setState({
-                ...state,
-                currentTab: "non_whitelisted",
-                selectedResults: [],
-              });
-            }}
+            onClick={() => switchTab("non_whitelisted")}
           >
             Non-Whitelisted
           </div>
           <div
             className={`tab ${state.currentTab === "whitelisted" ? "tab-active" : ""}`}
-            onClick={() => {
-              if (state.currentTab === "whitelisted") {
-                return;
-              }
-              setState({
-                ...state,
-                currentTab: "whitelisted",
-                selectedResults: [],
-              });
-            }}
+            onClick={() => switchTab("whitelisted")}
           >
             Whitelisted
+          </div>
+          <div
+            className={`tab ${state.currentTab === "fans" ? "tab-active" : ""}`}
+            title="Follow you, you don't follow them"
+            onClick={() => switchTab("fans")}
+          >
+            Fans ({audience.fans.length})
+          </div>
+          <div
+            className={`tab ${state.currentTab === "lost" ? "tab-active" : ""}`}
+            title="Stopped following you since your previous scan"
+            onClick={() => switchTab("lost")}
+          >
+            Unfollowed you ({audience.lost.length})
+          </div>
+          <div
+            className={`tab ${state.currentTab === "gained" ? "tab-active" : ""}`}
+            title="Started following you since your previous scan"
+            onClick={() => switchTab("gained")}
+          >
+            New ({audience.gained.length})
           </div>
         </nav>
         {(() => {
@@ -288,6 +371,9 @@ export const Searching = ({
                       // Prevent selecting result when trying to add to whitelist.
                       e.preventDefault();
                       e.stopPropagation();
+                      if (isAudienceTab(state.currentTab)) {
+                        return;
+                      }
                       let whitelistedResults: readonly UserNode[] = [];
                       switch (state.currentTab) {
                         case "non_whitelisted":
@@ -301,7 +387,7 @@ export const Searching = ({
                           break;
 
                         default:
-                          assertUnreachable(state.currentTab);
+                          return;
                       }
                       localStorage.setItem(
                         WHITELISTED_RESULTS_STORAGE_KEY,
@@ -318,13 +404,13 @@ export const Searching = ({
                     <div className="avatar-preview">
                       <img src={user.profile_pic_url.replace("s150x150/", "s320x320/")} alt={user.username} />
                     </div>
-                    <span className="avatar-icon-overlay-container">
+                    {!audienceTab && <span className="avatar-icon-overlay-container">
                       {state.currentTab === "non_whitelisted" ? (
                         <UserCheckIcon />
                       ) : (
                         <UserUncheckIcon />
                       )}
-                    </span>
+                    </span>}
                   </div>
                   <div className="flex column m-medium">
                     <a
@@ -336,7 +422,7 @@ export const Searching = ({
                       {user.username}
                     </a>
                     <span className="fs-medium">{user.full_name}</span>
-                    <span className="follow-position">#{positionMap.get(user.id)} / {state.results.length}</span>
+                    {!audienceTab && <span className="follow-position">#{positionMap.get(user.id)} / {state.results.length}</span>}
                   </div>
                   {user.is_verified && <div className="verified-badge">✔</div>}
                   {user.is_private && (
@@ -345,12 +431,20 @@ export const Searching = ({
                     </div>
                   )}
                 </div>
-                <input
-                  className="account-checkbox"
-                  type="checkbox"
-                  checked={state.selectedResults.indexOf(user) !== -1}
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => toggleUser(e.currentTarget.checked, user)}
-                />
+                {audienceTab ? (
+                  <span className="audience-badge">
+                    {state.currentTab === "lost"
+                      ? (user.followed_by_viewer ? "You still follow them" : "Gone")
+                      : (user.followed_by_viewer ? "Mutual" : "Not followed back")}
+                  </span>
+                ) : (
+                  <input
+                    className="account-checkbox"
+                    type="checkbox"
+                    checked={state.selectedResults.indexOf(user) !== -1}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => toggleUser(e.currentTarget.checked, user)}
+                  />
+                )}
               </label>
             </>
           );

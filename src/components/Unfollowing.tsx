@@ -1,6 +1,7 @@
 import React from "react";
 import { getUnfollowLogForDisplay } from "../utils/utils";
 import { State } from "../model/state";
+import { DEFAULT_SCANNING_FILTER } from "../model/scanning-filter";
 
 interface UnfollowingProps {
   state: State;
@@ -45,6 +46,12 @@ export const Unfollowing = (
         </menu>
       </aside>
       <article className="unfollow-log-container">
+        {(() => {
+          const skipped = state.unfollowLog.find(e => e.skippedReason !== undefined);
+          return skipped === undefined ? null : (
+            <div className="p-medium clr-red fs-large">{skipped.skippedReason}</div>
+          );
+        })()}
         {state.unfollowLog.length === state.selectedResults.length && (
           <>
             <hr />
@@ -67,14 +74,8 @@ export const Unfollowing = (
                   results: state.results.filter(u => !successfulIds.has(u.id)),
                   whitelistedResults: state.whitelistedResults,
                   selectedResults: [],
-                  filter: {
-                    showNonFollowers: true,
-                    showFollowers: false,
-                    showVerified: true,
-                    showPrivate: true,
-                    showWithOutProfilePicture: true,
-                    sortOrder: 'alphabetical',
-                  },
+                  filter: DEFAULT_SCANNING_FILTER,
+                  audience: state.audience,
                 });
               }}
             >
@@ -85,7 +86,11 @@ export const Unfollowing = (
         )}
         {getUnfollowLogForDisplay(state.unfollowLog, state.searchTerm, state.filter).map(
           (entry, index) =>
-            entry.unfollowedSuccessfully ? (
+            entry.skippedReason !== undefined ? (
+              <div className="p-medium clr-red" key={entry.user.id}>
+                Skipped {entry.user.username} [{index + 1}/{state.selectedResults.length}]
+              </div>
+            ) : entry.unfollowedSuccessfully ? (
               <div className="p-medium" key={entry.user.id}>
                 Unfollowed
                 <a

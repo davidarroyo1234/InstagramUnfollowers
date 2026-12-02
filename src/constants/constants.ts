@@ -13,3 +13,16 @@ export const WITHOUT_PROFILE_PICTURE_URL_IDS = [
   "44884218_345707102882519_2446069589734326272_n",
   "464760996_1254146839119862_3605321457742435801_n",
 ];
+
+// SAFE MODE CONSTANTS
+export const TIMINGS_STORAGE_KEY = "iu_timings";
+export const DAILY_UNFOLLOW_STORAGE_KEY = "iu_daily-unfollows";
+export const DEFAULT_DAILY_UNFOLLOW_LIMIT = 50;
+export const MAX_FETCH_RETRIES = 5;
+export const RETRY_BASE_DELAY = 15000;
+
+// AUDIENCE CONSTANTS
+export const SCAN_FOLLOWERS_STORAGE_KEY = "iu_scan-followers";
+export const FOLLOWERS_SNAPSHOT_STORAGE_KEY_PREFIX = "iu_followers-snapshot_";
+export const FOLLOWERS_HISTORY_STORAGE_KEY_PREFIX = "iu_followers-history_";
+export const MAX_HISTORY_EVENTS = 2000;

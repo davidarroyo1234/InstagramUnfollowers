@@ -2,6 +2,16 @@ import React, { useState } from "react";
 import { Timings } from "../model/timings";
 import { UserNode } from "../model/user";
 import { WhitelistManager } from "./WhitelistManager";
+import { getUnfollowsInLast24h, loadScanFollowers, saveScanFollowers } from "../utils/storage";
+
+/** Conservative preset: slower pacing and a low daily cap to avoid action blocks. */
+const SAFE_PRESET: Timings = {
+  timeBetweenSearchCycles: 2000,
+  timeToWaitAfterFiveSearchCycles: 20000,
+  timeBetweenUnfollows: 30000,
+  timeToWaitAfterFiveUnfollows: 300000,
+  dailyUnfollowLimit: 50,
+};
 
 interface SettingMenuProps {
   setSettingState: (state: boolean) => void;
@@ -22,6 +32,17 @@ export const SettingMenu = ({
   const [timeToWaitAfterFiveSearchCycles, setTimeToWaitAfterFiveSearchCycles] = useState(currentTimings.timeToWaitAfterFiveSearchCycles);
   const [timeBetweenUnfollows, setTimeBetweenUnfollows] = useState(currentTimings.timeBetweenUnfollows);
   const [timeToWaitAfterFiveUnfollows, setTimeToWaitAfterFiveUnfollows] = useState(currentTimings.timeToWaitAfterFiveUnfollows);
+  const [dailyUnfollowLimit, setDailyUnfollowLimit] = useState(currentTimings.dailyUnfollowLimit);
+  const [scanFollowers, setScanFollowers] = useState(loadScanFollowers());
+  const unfollowsToday = getUnfollowsInLast24h();
+
+  const applySafePreset = () => {
+    setTimeBetweenSearchCycles(SAFE_PRESET.timeBetweenSearchCycles);
+    setTimeToWaitAfterFiveSearchCycles(SAFE_PRESET.timeToWaitAfterFiveSearchCycles);
+    setTimeBetweenUnfollows(SAFE_PRESET.timeBetweenUnfollows);
+    setTimeToWaitAfterFiveUnfollows(SAFE_PRESET.timeToWaitAfterFiveUnfollows);
+    setDailyUnfollowLimit(SAFE_PRESET.dailyUnfollowLimit);
+  };
 
   const handleSave = (event: any) => {
     event.preventDefault();
@@ -30,7 +51,9 @@ export const SettingMenu = ({
       timeToWaitAfterFiveSearchCycles,
       timeBetweenUnfollows,
       timeToWaitAfterFiveUnfollows,
+      dailyUnfollowLimit,
     });
+    saveScanFollowers(scanFollowers);
     setSettingState(false);
   };
 
@@ -106,6 +129,35 @@ export const SettingMenu = ({
                   onChange={(e) => handleInputChange(e, setTimeToWaitAfterFiveUnfollows)}
                 />
                 <label className="margin-between-input-and-label">(ms)</label>
+              </div>
+
+              <div className="row">
+                <label className="minimun-width">Max unfollows per 24 hours</label>
+                <input
+                  type="number"
+                  id="dailyUnfollowLimit"
+                  name="dailyUnfollowLimit"
+                  min={1}
+                  max={500}
+                  value={dailyUnfollowLimit}
+                  onChange={(e) => handleInputChange(e, setDailyUnfollowLimit)}
+                />
+                <label className="margin-between-input-and-label">({unfollowsToday} used)</label>
+              </div>
+
+              <div className="row">
+                <label className="minimun-width">
+                  <input
+                    type="checkbox"
+                    checked={scanFollowers}
+                    onChange={(e) => setScanFollowers(e.currentTarget.checked)}
+                  />
+                  &nbsp;Also scan my followers (fans + unfollow history)
+                </label>
+              </div>
+
+              <div className="row">
+                <button className="btn" type="button" onClick={applySafePreset}>Apply safe mode preset</button>
               </div>
 
               <div className="warning-container">

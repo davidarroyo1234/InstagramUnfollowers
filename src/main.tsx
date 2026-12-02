@@ -6,16 +6,30 @@ import { User, UserNode } from "./model/user";
 import { Toast } from "./components/Toast";
 import { UserCheckIcon } from "./components/icons/UserCheckIcon";
 import { UserUncheckIcon } from "./components/icons/UserUncheckIcon";
-import { DEFAULT_TIME_BETWEEN_SEARCH_CYCLES,
-  DEFAULT_TIME_BETWEEN_UNFOLLOWS,
-  DEFAULT_TIME_TO_WAIT_AFTER_FIVE_SEARCH_CYCLES,
-  DEFAULT_TIME_TO_WAIT_AFTER_FIVE_UNFOLLOWS, INSTAGRAM_HOSTNAME } from "./constants/constants";
+import { INSTAGRAM_HOSTNAME } from "./constants/constants";
 import {
   assertUnreachable,
+  computeAudience,
+  fetchEdgePage,
+  followersUrlGenerator,
   getCookie,
   getCurrentPageUnfollowers,
-  getUsersForDisplay, sleep, unfollowUserUrlGenerator, urlGenerator,
+  getDisplayedUsers, sleep, unfollowUserUrlGenerator, urlGenerator,
 } from "./utils/utils";
+import {
+  appendHistory,
+  getUnfollowsInLast24h,
+  loadFollowersSnapshot,
+  loadHistory,
+  loadScanFollowers,
+  loadTimings,
+  registerUnfollow,
+  saveFollowersSnapshot,
+  saveTimings,
+} from "./utils/storage";
+import { DEFAULT_SCANNING_FILTER } from "./model/scanning-filter";
+import { EMPTY_AUDIENCE } from "./model/audience";
+import { UnfollowLogEntry } from "./model/unfollow-log-entry";
 import { NotSearching } from "./components/NotSearching";
 import { State } from "./model/state";
 import { Searching } from "./components/Searching";
@@ -41,15 +55,12 @@ function App() {
     show: false,
   });
 
-  //TODO FOR NEXT UPDATE SAVE THIS IN STORAGE
-  const [timings, setTimings] = useState<Timings>(
-    {
-      timeBetweenSearchCycles: DEFAULT_TIME_BETWEEN_SEARCH_CYCLES,
-      timeToWaitAfterFiveSearchCycles: DEFAULT_TIME_TO_WAIT_AFTER_FIVE_SEARCH_CYCLES,
-      timeBetweenUnfollows: DEFAULT_TIME_BETWEEN_UNFOLLOWS,
-      timeToWaitAfterFiveUnfollows: DEFAULT_TIME_TO_WAIT_AFTER_FIVE_UNFOLLOWS,
-    }
-  );
+  // Timings (including the daily unfollow limit) are persisted in localStorage.
+  const [timings, setTimingsState] = useState<Timings>(loadTimings());
+  const setTimings = (newTimings: Timings) => {
+    saveTimings(newTimings);
+    setTimingsState(newTimings);
+  };
 
 
   let isActiveProcess: boolean;
@@ -58,6 +69,8 @@ function App() {
       isActiveProcess = false;
       break;
     case "scanning":
+      isActiveProcess = state.percentage < 100 || state.audience.followersScanStatus === "scanning";
+      break;
     case "unfollowing":
       isActiveProcess = state.percentage < 100;
       break;
@@ -79,13 +92,10 @@ function App() {
       results: [],
       selectedResults: [],
       whitelistedResults,
-      filter: {
-        showNonFollowers: true,
-        showFollowers: false,
-        showVerified: true,
-        showPrivate: true,
-        showWithOutProfilePicture: true,
-        sortOrder: 'alphabetical' as const,
+      filter: DEFAULT_SCANNING_FILTER,
+      audience: {
+        ...EMPTY_AUDIENCE,
+        followersScanStatus: loadScanFollowers() ? "pending" : "disabled",
       },
     });
   };
@@ -152,13 +162,7 @@ function App() {
     if (e.currentTarget.checked) {
       setState({
         ...state,
-        selectedResults: getUsersForDisplay(
-          state.results,
-          state.whitelistedResults,
-          state.currentTab,
-          state.searchTerm,
-          state.filter,
-        ),
+        selectedResults: getDisplayedUsers(state),
       });
     } else {
       setState({
@@ -177,13 +181,7 @@ function App() {
       setState({
         ...state,
         selectedResults: getCurrentPageUnfollowers(
-          getUsersForDisplay(
-            state.results,
-            state.whitelistedResults,
-            state.currentTab,
-            state.searchTerm,
-            state.filter,
-          ),
+          getDisplayedUsers(state),
           state.page,
           state.filter.sortOrder,
         ),
@@ -233,6 +231,86 @@ function App() {
   }, [isActiveProcess, state]);
 
   useEffect(() => {
+    const waitBetweenPages = async (cycle: number): Promise<number> => {
+      // Pause scanning if user requested so.
+      while (scanningPaused) {
+        await sleep(1000);
+        console.info("Scan paused");
+      }
+      await sleep(Math.floor(Math.random() * (timings.timeBetweenSearchCycles - timings.timeBetweenSearchCycles * 0.7)) + timings.timeBetweenSearchCycles);
+      let nextCycle = cycle + 1;
+      if (nextCycle > 6) {
+        nextCycle = 0;
+        setToast({ show: true, text: `Sleeping ${timings.timeToWaitAfterFiveSearchCycles / 1000 } seconds to prevent getting temp blocked` });
+        await sleep(timings.timeToWaitAfterFiveSearchCycles);
+      }
+      setToast({ show: false });
+      return nextCycle;
+    };
+
+    const onRetry = (attempt: number, waitMs: number) => {
+      setToast({ show: true, text: `Instagram did not answer (attempt ${attempt}). Waiting ${waitMs / 1000}s before retrying...` });
+    };
+
+    const scanFollowers = async (following: readonly UserNode[]) => {
+      const accountId = getCookie("ds_user_id") ?? "unknown";
+      const followers: UserNode[] = [];
+      let url = followersUrlGenerator();
+      let hasNext = true;
+      let scanned = 0;
+      let total = -1;
+      let cycle = 0;
+
+      setState(prev => prev.status !== "scanning" ? prev : {
+        ...prev,
+        audience: { ...prev.audience, followersScanStatus: "scanning", followersPercentage: 0 },
+      });
+
+      while (hasNext) {
+        let receivedData: User;
+        try {
+          receivedData = await fetchEdgePage(url, "edge_followed_by", onRetry);
+        } catch (e) {
+          setState(prev => prev.status !== "scanning" ? prev : {
+            ...prev,
+            audience: { ...prev.audience, followersScanStatus: "error" },
+          });
+          setToast({ show: true, text: "Could not scan your followers. Your non-followers list is still valid." });
+          return;
+        }
+        if (total === -1) {
+          total = receivedData.count;
+        }
+        hasNext = receivedData.page_info.has_next_page;
+        url = followersUrlGenerator(receivedData.page_info.end_cursor);
+        scanned += receivedData.edges.length;
+        receivedData.edges.forEach(x => followers.push(x.node));
+        const followersPercentage = total > 0 ? Math.min(99, Math.round((scanned / total) * 100)) : 99;
+        setState(prev => prev.status !== "scanning" ? prev : {
+          ...prev,
+          audience: { ...prev.audience, followersPercentage },
+        });
+        if (hasNext) {
+          cycle = await waitBetweenPages(cycle);
+        }
+      }
+
+      const previousSnapshot = loadFollowersSnapshot(accountId);
+      const { newEvents, ...audience } = computeAudience(following, followers, previousSnapshot, loadHistory(accountId));
+      saveFollowersSnapshot(accountId, followers);
+      const history = newEvents.length > 0 ? appendHistory(accountId, newEvents) : audience.history;
+      setState(prev => prev.status !== "scanning" ? prev : {
+        ...prev,
+        audience: { ...audience, history, followersPercentage: 100, followersScanStatus: "done" },
+      });
+      setToast({
+        show: true,
+        text: previousSnapshot === null
+          ? `Followers scanned! First snapshot saved, next scan will show who unfollowed you.`
+          : `Followers scanned! ${audience.lost.length} unfollowed you and ${audience.gained.length} new followers since last scan.`,
+      });
+    };
+
     const scan = async () => {
       if (state.status !== "scanning") {
         return;
@@ -251,10 +329,10 @@ function App() {
       while (hasNext) {
         let receivedData: User;
         try {
-          receivedData = (await fetch(url).then(res => res.json())).data.user.edge_follow;
+          receivedData = await fetchEdgePage(url, "edge_follow", onRetry);
         } catch (e) {
-          console.error(e);
-          continue;
+          setToast({ show: true, text: "Instagram stopped answering. Scan stopped to protect your account, try again later." });
+          return;
         }
 
         if (totalFollowedUsersCount === -1) {
@@ -274,28 +352,24 @@ function App() {
             ...prevState,
             // Fix: Changed from Math.floor to Math.round to ensure progress reaches 100%
             // Math.floor would leave progress at 99% when near completion
-            percentage: Math.round((currentFollowedUsersCount / totalFollowedUsersCount) * 100),
+            percentage: hasNext
+              ? Math.min(99, Math.round((currentFollowedUsersCount / totalFollowedUsersCount) * 100))
+              : 100,
             results,
           };
           return newState;
         });
 
-        // Pause scanning if user requested so.
-        while (scanningPaused) {
-          await sleep(1000);
-          console.info("Scan paused");
+        if (hasNext) {
+          scrollCycle = await waitBetweenPages(scrollCycle);
         }
-
-        await sleep(Math.floor(Math.random() * (timings.timeBetweenSearchCycles - timings.timeBetweenSearchCycles * 0.7)) + timings.timeBetweenSearchCycles);
-        scrollCycle++;
-        if (scrollCycle > 6) {
-          scrollCycle = 0;
-          setToast({ show: true, text: `Sleeping ${timings.timeToWaitAfterFiveSearchCycles / 1000 } seconds to prevent getting temp blocked` });
-          await sleep(timings.timeToWaitAfterFiveSearchCycles);
-        }
-        setToast({ show: false });
       }
       setToast({ show: true, text: "Scanning completed!" });
+
+      if (state.audience.followersScanStatus === "pending") {
+        await sleep(timings.timeToWaitAfterFiveSearchCycles);
+        await scanFollowers(results);
+      }
     };
     scan();
     // Dependency array not entirely legit, but works this way. TODO: Find a way to fix.
@@ -313,14 +387,46 @@ function App() {
         throw new Error("csrftoken cookie is null");
       }
 
+      const addLogEntries = (entries: readonly UnfollowLogEntry[], percentage: number) => {
+        setState(prevState => {
+          if (prevState.status !== "unfollowing") {
+            return prevState;
+          }
+          return {
+            ...prevState,
+            percentage,
+            unfollowLog: [...prevState.unfollowLog, ...entries],
+          };
+        });
+      };
+
+      const skipRemaining = (fromIndex: number, reason: string) => {
+        const remaining = state.selectedResults.slice(fromIndex).map(user => ({
+          user,
+          unfollowedSuccessfully: false,
+          skippedReason: reason,
+        }));
+        addLogEntries(remaining, 100);
+        setToast({ show: true, text: reason });
+      };
+
       let counter = 0;
-      for (const user of state.selectedResults) {
+      for (let i = 0; i < state.selectedResults.length; i++) {
+        const user = state.selectedResults[i];
+
+        // Safe mode: rolling 24h limit shared across sessions.
+        if (getUnfollowsInLast24h() >= timings.dailyUnfollowLimit) {
+          skipRemaining(i, `Daily limit of ${timings.dailyUnfollowLimit} unfollows reached. Remaining users were skipped, continue tomorrow.`);
+          return;
+        }
+
         counter += 1;
         // Fix: Changed from Math.floor to Math.round to ensure progress reaches 100%
         // Math.floor would leave progress at 99% when near completion
         const percentage = Math.round((counter / state.selectedResults.length) * 100);
+        let status = 0;
         try {
-          await fetch(unfollowUserUrlGenerator(user.id), {
+          const response = await fetch(unfollowUserUrlGenerator(user.id), {
             headers: {
               "content-type": "application/x-www-form-urlencoded",
               "x-csrftoken": csrftoken,
@@ -329,43 +435,24 @@ function App() {
             mode: "cors",
             credentials: "include",
           });
-          setState(prevState => {
-            if (prevState.status !== "unfollowing") {
-              return prevState;
-            }
-            return {
-              ...prevState,
-              percentage,
-              unfollowLog: [
-                ...prevState.unfollowLog,
-                {
-                  user,
-                  unfollowedSuccessfully: true,
-                },
-              ],
-            };
-          });
+          status = response.status;
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+          registerUnfollow();
+          addLogEntries([{ user, unfollowedSuccessfully: true }], percentage);
         } catch (e) {
           console.error(e);
-          setState(prevState => {
-            if (prevState.status !== "unfollowing") {
-              return prevState;
-            }
-            return {
-              ...prevState,
-              percentage,
-              unfollowLog: [
-                ...prevState.unfollowLog,
-                {
-                  user,
-                  unfollowedSuccessfully: false,
-                },
-              ],
-            };
-          });
+          addLogEntries([{ user, unfollowedSuccessfully: false }], percentage);
+          // 400 (feedback_required), 403 and 429 are how Instagram signals an action block.
+          // Continuing would only make the block longer, so stop here.
+          if (status === 400 || status === 403 || status === 429) {
+            skipRemaining(i + 1, `Instagram rejected the unfollow (HTTP ${status}). Possible temporary block: stopped. Wait 24-48h before trying again.`);
+            return;
+          }
         }
         // If unfollowing the last user in the list, no reason to wait.
-        if (user === state.selectedResults[state.selectedResults.length - 1]) {
+        if (i === state.selectedResults.length - 1) {
           break;
         }
         await sleep(Math.floor(Math.random() * (timings.timeBetweenUnfollows * 1.2 - timings.timeBetweenUnfollows)) + timings.timeBetweenUnfollows);

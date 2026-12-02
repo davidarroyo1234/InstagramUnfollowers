@@ -1,11 +1,12 @@
 import React, { ChangeEvent, useState } from "react";
 import { State } from "../model/state";
-import { assertUnreachable, copyListToClipboard, exportToCSV, exportToJSON, getCurrentPageUnfollowers, getUsersForDisplay } from "../utils/utils";
+import { assertUnreachable, copyListToClipboard, exportToCSV, exportToJSON, getCurrentPageUnfollowers, getDisplayedUsers } from "../utils/utils";
 import { SettingMenu } from "./SettingMenu";
 import { SettingIcon } from "./icons/SettingIcon";
 import { Timings } from "../model/timings";
 import { Logo } from "./icons/Logo";
 import { UserNode } from "../model/user";
+import { isAudienceTab } from "../model/scanning-tab";
 
 interface ToolBarProps {
   isActiveProcess: boolean;
@@ -77,13 +78,7 @@ export const Toolbar = ({
             switch (state.status) {
               case "scanning":
                 return copyListToClipboard(
-                  getUsersForDisplay(
-                    state.results,
-                    state.whitelistedResults,
-                    state.currentTab,
-                    state.searchTerm,
-                    state.filter,
-                  ),
+                  getDisplayedUsers(state),
                 );
               case "initial":
               case "unfollowing":
@@ -101,7 +96,7 @@ export const Toolbar = ({
           title="Export to JSON"
           onClick={() => {
             if (state.status === "scanning") {
-              exportToJSON(getUsersForDisplay(state.results, state.whitelistedResults, state.currentTab, state.searchTerm, state.filter));
+              exportToJSON(getDisplayedUsers(state));
             }
           }}
           disabled={state.status !== "scanning"}
@@ -113,7 +108,7 @@ export const Toolbar = ({
           title="Export to CSV"
           onClick={() => {
             if (state.status === "scanning") {
-              exportToCSV(getUsersForDisplay(state.results, state.whitelistedResults, state.currentTab, state.searchTerm, state.filter));
+              exportToCSV(getDisplayedUsers(state), `instagram_${state.currentTab}`);
             }
           }}
           disabled={state.status !== "scanning"}
@@ -148,7 +143,7 @@ export const Toolbar = ({
             }
           }}
         />
-        {state.status === "scanning" && (
+        {state.status === "scanning" && !isAudienceTab(state.currentTab) && (
           <label className="toggle-all-label">
             <input
               title="Select all on this page"
@@ -156,7 +151,7 @@ export const Toolbar = ({
               disabled={state.percentage < 100}
               checked={
                 (() => {
-                  const displayed = getUsersForDisplay(state.results, state.whitelistedResults, state.currentTab, state.searchTerm, state.filter);
+                  const displayed = getDisplayedUsers(state);
                   const pageUsers = getCurrentPageUnfollowers(displayed, state.page, state.filter.sortOrder);
                   return pageUsers.length > 0 && pageUsers.every(u => state.selectedResults.some(s => s.id === u.id));
                 })()
@@ -167,7 +162,7 @@ export const Toolbar = ({
             This page
           </label>
         )}
-        {state.status === "scanning" && (
+        {state.status === "scanning" && !isAudienceTab(state.currentTab) && (
           <label className="toggle-all-label">
             <input
               title="Select all"
@@ -175,13 +170,7 @@ export const Toolbar = ({
               disabled={state.percentage < 100}
               checked={
                 state.selectedResults.length ===
-                getUsersForDisplay(
-                  state.results,
-                  state.whitelistedResults,
-                  state.currentTab,
-                  state.searchTerm,
-                  state.filter,
-                ).length
+                getDisplayedUsers(state).length
               }
               className="toggle-all-checkbox"
               onChange={toggleAllUsers}

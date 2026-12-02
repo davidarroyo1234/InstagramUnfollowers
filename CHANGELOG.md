@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.2.0-esreal] - 2026-12-02
+
+### Added
+- **Safe mode:**
+  - Rolling 24h unfollow limit (default 50), shared across sessions and shown in Settings.
+  - "Apply safe mode preset" button with slower pacing (30s between unfollows, 5 min pause every 5).
+  - Settings (timings and limit) are now saved in localStorage.
+- **Audience tabs** (optional followers scan, enabled by default in Settings):
+  - "Fans": accounts that follow you and you don't follow back.
+  - "Unfollowed you": accounts that stopped following you since the previous scan, marking those you still follow.
+  - "New": accounts that started following you since the previous scan.
+  - Followers snapshot and event history saved per account, exportable as CSV.
+- **Keyword filter:** comma separated keywords (e.g. `dj, records, techno`) to show or hide matching accounts by username or name.
+
+### Changed
+- CSV export now includes profile URL and follow status, uses UTF-8 BOM (accents and emojis open correctly in Excel/Sheets) and names the file after the current tab.
+
+### Fixed
+- Scan no longer retries failed requests in a tight loop: it waits with growing pauses and stops after 5 attempts.
+- Unfollow requests rejected by Instagram (HTTP 400/403/429) are no longer counted as successful; the run stops and skips the remaining users to avoid extending a temporary block.
+
 ## [1.1.0] - 2026-03-10
 
 ### Added
